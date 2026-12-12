@@ -1,0 +1,1230 @@
+// OPG Construction ERP — PostgreSQL data model
+// Conventions: UUID keys, Decimal for money/quantities, createdAt/updatedAt, soft delete on masters,
+// posted financial records are immutable (corrections via reversal), every journal entry balances.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Access control ─────────────────────────────
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  description String?
+  isSystem    Boolean          @default(false)
+  permissions RolePermission[]
+  users       User[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id     String           @id @default(uuid())
+  module String
+  action String
+  roles  RolePermission[]
+
+  @@unique([module, action])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id              String       @id @default(uuid())
+  name            String
+  email           String       @unique
+  phone           String?
+  passwordHash    String
+  roleId          String
+  role            Role         @relation(fields: [roleId], references: [id])
+  allSchemes      Boolean      @default(false)
+  viewPersonal    Boolean      @default(false)
+  status          RecordStatus @default(ACTIVE)
+  lastLoginAt     DateTime?
+  failedAttempts  Int          @default(0)
+  lockedUntil     DateTime?
+  mustChangePwd   Boolean      @default(false)
+  schemes         UserScheme[]
+  sessions        Session[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+}
+
+model UserScheme {
+  userId   String
+  schemeId String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scheme   Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@id([userId, schemeId])
+}
+
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  actorEmail String?
+  action     String
+  entityType String
+  entityId   String?
+  summary    String?
+  before     Json?
+  after      Json?
+  reason     String?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+// ───────────────────────────── Masters ─────────────────────────────
+enum SchemeStatus {
+  ACTIVE
+  CLOSED
+}
+
+model Scheme {
+  id             String         @id @default(uuid())
+  code           String         @unique
+  name           String         @unique
+  department     String?
+  division       String?
+  workOrderNo    String?
+  agreementValue Decimal        @default(0) @db.Decimal(16, 2)
+  startDate      DateTime?      @db.Date
+  endDate        DateTime?      @db.Date
+  location       String?
+  managerName    String?
+  liveBilling    Boolean        @default(false)
+  progress       Int            @default(0)
+  status         SchemeStatus   @default(ACTIVE)
+  zones          Zone[]
+  users          UserScheme[]
+  boqItems       BoqItem[]
+  designPipes    DesignPipe[]
+  measurements   MeasurementEntry[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  workOrders      WorkOrder[]
+}
+
+model Zone {
+  id       String @id @default(uuid())
+  schemeId String
+  scheme   Scheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  name     String
+
+  @@unique([schemeId, name])
+}
+
+model Godown {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  address   String?
+  inCharge  String?
+  schemeId  String?
+  createdAt DateTime @default(now())
+}
+
+/// Contractors / sub-agencies that execute measured work. Picked in MB entry and RA billing.
+model Contractor {
+  id        String             @id @default(uuid())
+  code      String             @unique
+  name      String             @unique
+  category  String?
+  phone     String?
+  email     String?
+  gstin     String?
+  pan       String?
+  address   String?
+  partyId   String?
+  active    Boolean            @default(true)
+  notes     String?
+  entries   MeasurementEntry[]
+  raBills   RaBill[]
+  deletedAt DateTime?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+}
+
+/// Every editable drop-down list in the app (work categories, complaint types, payment modes…).
+/// `list` is the key from src/lib/masters.ts; values are maintained at Admin → Masters.
+model Lookup {
+  id        String   @id @default(uuid())
+  list      String
+  value     String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  isSystem  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([list, value])
+  @@index([list, active])
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+model Party {
+  id              String    @id @default(uuid())
+  name            String
+  type            PartyType
+  category        String?
+  phone           String?
+  email           String?
+  gstin           String?
+  pan             String?
+  state           String?
+  billingAddress  String?
+  shippingAddress String?
+  creditDays      Int       @default(30)
+  creditLimit     Decimal?  @db.Decimal(16, 2)
+  openingBalance  Decimal   @default(0) @db.Decimal(16, 2) // + to collect, − to pay
+  bankAccountNo   String?
+  ifsc            String?
+  upi             String?
+  contactPerson   String?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([name])
+  @@index([type])
+  rfpInvites      RfpInvite[]
+  workOrders      WorkOrder[]
+}
+
+enum ItemKind {
+  PRODUCT
+  SERVICE
+}
+
+model Item {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  name            String
+  kind            ItemKind  @default(PRODUCT)
+  category        String?
+  unit            String    @default("PCS")
+  hsn             String?
+  gstRate         Decimal   @default(18) @db.Decimal(5, 2)
+  salePrice       Decimal   @default(0) @db.Decimal(14, 2)
+  purchasePrice   Decimal   @default(0) @db.Decimal(14, 2)
+  mrp             Decimal?  @db.Decimal(14, 2)
+  lowStockAlert   Decimal   @default(0) @db.Decimal(14, 3)
+  defaultGodownId String?
+  description     String?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model StockMovement {
+  id          String   @id @default(uuid())
+  itemId      String
+  godownId    String
+  qty         Decimal  @db.Decimal(14, 3) // signed: + in, − out
+  rate        Decimal  @default(0) @db.Decimal(14, 2)
+  type        String // OPENING, PURCHASE, SALE, SALE_RETURN, PURCHASE_RETURN, CHALLAN, TRANSFER_IN, TRANSFER_OUT, ISSUE, ADJUSTMENT
+  sourceType  String?
+  sourceId    String?
+  schemeId    String?
+  note        String?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([itemId, godownId])
+  @@index([sourceType, sourceId])
+}
+
+// ───────────────────────────── Works: BOQ, design, MB ─────────────────────────────
+enum WorkflowStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  REJECTED
+  APPROVED
+  CANCELLED
+}
+
+model BoqItem {
+  id          String             @id @default(uuid())
+  schemeId    String
+  scheme      Scheme             @relation(fields: [schemeId], references: [id])
+  srNo        String
+  // A tender BOQ numbers its rows in two levels: "1" is a heading with no quantity, "1.01" is the
+  // measurable item beneath it. parentSrNo keeps that link, and category carries the heading's
+  // own wording rather than a fixed list of our own invention.
+  parentSrNo  String?
+  itemCode    String?
+  category    String             @default("")
+  description String
+  unit        String
+  quantity    Decimal            @db.Decimal(14, 3)
+  rate        Decimal            @default(0) @db.Decimal(14, 2)
+  version     Int                @default(1)
+  deletedAt   DateTime?
+  entries     MeasurementEntry[]
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  @@unique([schemeId, srNo])
+}
+
+model DesignPipe {
+  id        String   @id @default(uuid())
+  schemeId  String
+  scheme    Scheme   @relation(fields: [schemeId], references: [id])
+  pipeId    String
+  dia       String?
+  startNode String
+  stopNode  String
+  length    Decimal  @db.Decimal(12, 2)
+  material  String?
+  zone      String?
+  createdAt DateTime @default(now())
+
+  @@unique([schemeId, pipeId])
+}
+
+model MeasurementEntry {
+  id            String         @id @default(uuid())
+  mbNo          Int            @unique @default(autoincrement())
+  schemeId      String
+  scheme        Scheme         @relation(fields: [schemeId], references: [id])
+  boqItemId     String
+  boqItem       BoqItem        @relation(fields: [boqItemId], references: [id])
+  contractorId  String?
+  contractorRef Contractor?    @relation(fields: [contractorId], references: [id])
+  contractor    String?        // name as it stood when the entry was saved
+  pipeId        String
+  startNode     String?
+  stopNode      String?
+  zone          String?
+  mbDate        DateTime       @db.Date
+  length        Decimal?       @db.Decimal(12, 3)
+  width         Decimal?       @db.Decimal(12, 3)
+  depth         Decimal?       @db.Decimal(12, 3)
+  nos           Decimal?       @db.Decimal(12, 3)
+  quantity      Decimal        @db.Decimal(14, 3)
+  manualQty     Decimal?       @db.Decimal(14, 3)
+  manualReason  String?
+  unit          String
+  remarks       String?
+  photoId       String?
+  gps           String?
+  // Two rates, deliberately separate. boqItem.rate is what the DEPARTMENT pays OPG and drives
+  // the department bill; poRate is what OPG pays the sub-contractor and drives the contractor
+  // RA bill. The gap between them is the real margin, which the books could not show before.
+  poId          String?
+  poDoc         Document?      @relation("MbPurchaseOrder", fields: [poId], references: [id])
+  poRate        Decimal?       @db.Decimal(14, 2)
+  status        WorkflowStatus @default(DRAFT)
+  revision      Int            @default(1)
+  rejectReason  String?
+  importBatchId String?
+  createdById   String?
+  approvedById  String?
+  approvedAt    DateTime?
+  deletedAt     DateTime?
+  deleteReason  String?
+  raBillLine    RaBillLine?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([schemeId, status, mbDate])
+  @@index([schemeId, pipeId, startNode, stopNode, boqItemId, mbDate])
+}
+
+model Fitting {
+  id          String         @id @default(uuid())
+  code        Int            @unique @default(autoincrement())
+  schemeId    String
+  pipeId      String
+  node        String
+  fittingType String
+  quantity    Decimal        @default(1) @db.Decimal(10, 2)
+  godownId    String?
+  lat         Float?
+  lng         Float?
+  photoId     String?
+  remarks     String?
+  status      WorkflowStatus @default(SUBMITTED)
+  createdById String?
+  createdAt   DateTime       @default(now())
+
+  @@index([schemeId])
+}
+
+model FieldLocation {
+  id        String   @id @default(uuid())
+  userId    String
+  userEmail String
+  lat       Float
+  lng       Float
+  accuracy  Float?
+  source    String   @default("PING") // PING, READING, BILL, COLLECTION
+  schemeId  String?
+  note      String?
+  at        DateTime @default(now())
+
+  @@index([userId, at])
+  @@index([at])
+}
+
+model SmsMessage {
+  id         String    @id @default(uuid())
+  phone      String
+  body       String
+  purpose    String
+  entityType String?
+  entityId   String?
+  status     String    @default("QUEUED") // QUEUED, SENT, FAILED
+  error      String?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([entityType, entityId])
+}
+
+model Comment {
+  id          String   @id @default(uuid())
+  entityType  String
+  entityId    String
+  body        String
+  authorId    String?
+  authorEmail String
+  createdAt   DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+}
+
+model RaBill {
+  id               String       @id @default(uuid())
+  billNo           String       @unique
+  contractorId     String // contractor name as billed
+  contractorRefId  String?
+  contractorRef    Contractor?  @relation(fields: [contractorRefId], references: [id])
+  schemeId         String
+  periodTo         DateTime     @db.Date
+  gross            Decimal      @db.Decimal(16, 2)
+  securityDeposit  Decimal      @default(0) @db.Decimal(16, 2)
+  retention        Decimal      @default(0) @db.Decimal(16, 2)
+  tds              Decimal      @default(0) @db.Decimal(16, 2)
+  materialRecovery Decimal      @default(0) @db.Decimal(16, 2)
+  net              Decimal      @db.Decimal(16, 2)
+  status           String       @default("DRAFT") // DRAFT, APPROVED, POSTED, CANCELLED
+  journalEntryId   String?
+  deductionRates   Json?
+  imageId          String? // scan of the signed RA bill
+  createdById      String?
+  lines            RaBillLine[]
+  createdAt        DateTime     @default(now())
+}
+
+model RaBillLine {
+  id                 String           @id @default(uuid())
+  raBillId           String
+  raBill             RaBill           @relation(fields: [raBillId], references: [id], onDelete: Cascade)
+  measurementEntryId String           @unique // one MB line can be billed only once
+  measurementEntry   MeasurementEntry @relation(fields: [measurementEntryId], references: [id])
+  qty                Decimal          @db.Decimal(14, 3)
+  rate               Decimal          @db.Decimal(14, 2)
+  amount             Decimal          @db.Decimal(16, 2)
+}
+
+
+// ───────────────────────────── Department billing (money OPG receives) ─────────────────────────────
+/// A running-account bill raised on a government department, with everything the department withholds.
+model DeptBill {
+  id             String              @id @default(uuid())
+  serialNo       Int                 @unique @default(autoincrement())
+  invoiceNo      String              @unique // OPG/UP/2026-27/0006 — series runs per state
+  state          String
+  billCategory   String?
+  partyId        String
+  schemeId       String?
+  siteName       String?
+  workOrderNo    String?
+  partyInvoiceNo String? // the department's own RA bill number
+  billDate       DateTime            @db.Date
+  workDone       Decimal             @db.Decimal(16, 2)
+  gstRate        Decimal             @default(18) @db.Decimal(5, 2)
+  interState     Boolean             @default(false)
+  cgst           Decimal             @default(0) @db.Decimal(16, 2)
+  sgst           Decimal             @default(0) @db.Decimal(16, 2)
+  igst           Decimal             @default(0) @db.Decimal(16, 2)
+  freightOther   Decimal             @default(0) @db.Decimal(16, 2)
+  discount       Decimal             @default(0) @db.Decimal(16, 2)
+  tcs            Decimal             @default(0) @db.Decimal(16, 2)
+  billAmount     Decimal             @db.Decimal(16, 2)
+  totalDeduction Decimal             @default(0) @db.Decimal(16, 2)
+  receivedAmount Decimal             @default(0) @db.Decimal(16, 2)
+  paymentDate    DateTime?           @db.Date
+  remarks        String?
+  status         String              @default("RAISED") // RAISED, PART_RECEIVED, RECEIVED, CANCELLED
+  journalEntryId String?
+  deductions     DeptBillDeduction[]
+  createdById    String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([state, status])
+  @@index([partyId])
+}
+
+/// One withheld / deducted head on a department bill. Heads come from the DEDUCTION_HEAD master.
+model DeptBillDeduction {
+  id     String   @id @default(uuid())
+  billId String
+  bill   DeptBill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  head   String
+  amount Decimal  @db.Decimal(16, 2)
+
+  @@index([billId])
+}
+
+/// Default deduction percentages. A rule with no state applies everywhere; a state rule overrides it.
+model DeductionRule {
+  id      String  @id @default(uuid())
+  state   String? // null = applies to every state
+  head    String
+  percent Decimal @db.Decimal(6, 3)
+  base    String  @default("GROSS") // WORK = on work done, GROSS = on bill amount incl GST
+  active  Boolean @default(true)
+
+  @@unique([state, head])
+}
+
+// ───────────────────────────── HSC ─────────────────────────────
+model HscApplication {
+  id             String   @id @default(uuid())
+  appNo          String   @unique
+  schemeId       String
+  applicantName  String
+  fatherName     String
+  phone          String
+  email          String?
+  gender         String?
+  address        String
+  zone           String?
+  landmark       String?
+  gps            String?
+  maleCount      Int      @default(0)
+  femaleCount    Int      @default(0)
+  religion       String?
+  caste          String?
+  occupation     String?
+  rationCard     String?
+  houseCategory  String?
+  disability     String?
+  connectionType String
+  category       String
+  connectionSize String?
+  idProofType    String
+  idProofNo      String
+  documentIds    Json?
+  signature      String?
+  status         String   @default("SUBMITTED") // SUBMITTED, DOC_CHECK, SITE_VERIFICATION, APPROVED, REJECTED, INSTALLED
+  rejectReason   String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([schemeId, status])
+}
+
+model HscInstallation {
+  id             String   @id @default(uuid())
+  srn            Int      @unique @default(autoincrement())
+  hscCode        String   @unique
+  applicationId  String?  @unique
+  schemeId       String
+  installedOn    String // EXISTING_HSC / NEW_HSC
+  contractor     String
+  meterNo        String   @unique
+  initialReading Decimal  @default(0) @db.Decimal(12, 2)
+  consumerName   String
+  fatherName     String
+  phone          String
+  address        String
+  zone           String?
+  gps            String?
+  pipeId         String?
+  nodes          String? // legacy single field, kept for records entered before the split
+  startNode      String?
+  endNode        String?
+  gender         String?
+  idProofType    String?
+  idProofNo      String?
+  maleCount      Int      @default(0)
+  femaleCount    Int      @default(0)
+  religion       String?
+  caste          String?
+  occupation     String?
+  rationCard     String?
+  houseCategory  String?
+  disability     String?
+  fittings       Json?
+  photoIds       Json?
+  consumerSign   String?
+  installerSign  String?
+  status         String   @default("PENDING") // PENDING, APPROVED, REJECTED, DUPLICATE
+  consumerId     String?
+  createdById    String?
+  createdByEmail String?
+  createdAt      DateTime @default(now())
+
+  @@index([schemeId, status])
+}
+
+// ───────────────────────────── Survey & consumers ─────────────────────────────
+model Consumer {
+  id              String    @id @default(uuid())
+  code            String    @unique
+  schemeId        String
+  name            String
+  fatherName      String?
+  phone           String?
+  meterNo         String?   @unique
+  address         String?
+  zone            String?
+  route           String?
+  category        String    @default("Domestic")
+  connectionSize  String?
+  status          String    @default("ACTIVE") // ACTIVE, INACTIVE, DISCONNECTED, METER_FAULTY, HOUSE_CLOSED
+  statusSince     DateTime?
+  statusSource    String?
+  lastReading     Decimal   @default(0) @db.Decimal(12, 2)
+  lastReadingDate DateTime?
+  openingArrears  Decimal   @default(0) @db.Decimal(14, 2)
+  bills           ConsumerBill[]
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([schemeId])
+}
+
+model SurveyCampaign {
+  id        String         @id @default(uuid())
+  code      String         @unique
+  name      String
+  schemeId  String
+  type      String // METER, AREA
+  startAt   DateTime
+  endAt     DateTime
+  target    Int            @default(0)
+  status    String         @default("SCHEDULED") // SCHEDULED, RUNNING, COMPLETED
+  surveyors Json?
+  records   SurveyRecord[]
+  createdAt DateTime       @default(now())
+}
+
+model SurveyRecord {
+  id            String         @id @default(uuid())
+  srn           Int            @unique @default(autoincrement())
+  campaignId    String
+  campaign      SurveyCampaign @relation(fields: [campaignId], references: [id])
+  schemeId      String
+  type          String
+  surveyorEmail String?
+  consumerId    String?
+  meterNo       String?
+  consumerName  String?
+  phone         String?
+  status        String         @default("Active")
+  condition     String?
+  reading       Decimal?       @db.Decimal(12, 2)
+  newOld        String?
+  area          String?
+  address       String?
+  extra         Json?
+  photoId       String?
+  gps           String?
+  isDuplicate   Boolean        @default(false)
+  duplicateOfId String?
+  verified      Boolean        @default(false)
+  // A second survey of the same meter in the same campaign is refused outright. It can only be
+  // taken as a deliberate override, which supersedes the earlier record rather than sitting
+  // beside it as a duplicate: the old reading stays readable, but only one record counts.
+  supersededById String?
+  overriddenBy   String?
+  overrideReason String?
+  createdAt     DateTime       @default(now())
+
+  @@index([campaignId, meterNo])
+  @@index([supersededById])
+}
+
+// ───────────────────────────── Dhandera: complaints & live billing ─────────────────────────────
+model Complaint {
+  id           String    @id @default(uuid())
+  complaintNo  String    @unique
+  schemeId     String
+  consumerId   String?
+  consumerCode String?
+  name         String
+  phone        String
+  meterNo      String?
+  demandNo     String?
+  address      String
+  type         String
+  priority     String    @default("Normal")
+  source       String    @default("Walk-in")
+  description  String
+  attachmentId String?
+  assignedTo   String?
+  status       String    @default("OPEN") // OPEN, ASSIGNED, IN_PROGRESS, RESOLVED, CLOSED, ESCALATED
+  history      Json?
+  createdById  String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([schemeId, status])
+}
+
+model Tariff {
+  id             String   @id @default(uuid())
+  version        Int      @unique
+  effectiveFrom  DateTime @db.Date
+  slabs          Json // [{from,to,rate}]
+  fixedCharge    Decimal  @default(0) @db.Decimal(10, 2)
+  minCharge      Decimal  @default(0) @db.Decimal(10, 2)
+  meterRent      Decimal  @default(0) @db.Decimal(10, 2)
+  latePct        Decimal  @default(0) @db.Decimal(5, 2)
+  dueDays        Int      @default(15)
+  readingStart   String   @default("17:00")
+  readingEnd     String   @default("18:00")
+  generateAt     String   @default("18:30")
+  instantBilling Boolean  @default(true)
+  photoRequired  Boolean  @default(true)
+  confirmed      Boolean  @default(false)
+  placeholderRate  Decimal @default(12) @db.Decimal(10, 2)
+  placeholderFixed Decimal @default(50) @db.Decimal(10, 2)
+  createdAt      DateTime @default(now())
+}
+
+model MeterReading {
+  id             String   @id @default(uuid())
+  consumerId     String
+  readingAt      DateTime @default(now())
+  value          Decimal? @db.Decimal(12, 2)
+  previousValue  Decimal  @db.Decimal(12, 2)
+  consumption    Decimal? @db.Decimal(12, 2)
+  exceptionCode  String?
+  photoId        String?
+  gps            String?
+  takenByEmail   String?
+  status         String   @default("VALID") // VALID, EXCEPTION, BILLED
+  idempotencyKey String   @unique
+  createdAt      DateTime @default(now())
+
+  @@index([consumerId, readingAt])
+}
+
+model ConsumerBill {
+  id             String    @id @default(uuid())
+  billNo         String    @unique
+  demandNo       String    @unique
+  consumerId     String
+  consumer       Consumer  @relation(fields: [consumerId], references: [id])
+  readingId      String? // partial unique index (one active bill per reading) added in migration SQL
+  schemeId       String
+  billDate       DateTime  @default(now())
+  prevReading    Decimal   @db.Decimal(12, 2)
+  currReading    Decimal   @db.Decimal(12, 2)
+  units          Decimal   @db.Decimal(12, 2)
+  charges        Decimal   @db.Decimal(14, 2)
+  arrears        Decimal   @default(0) @db.Decimal(14, 2)
+  total          Decimal   @db.Decimal(14, 2)
+  paidAmount     Decimal   @default(0) @db.Decimal(14, 2)
+  dueDate        DateTime  @db.Date
+  tariffSnapshot Json
+  mode           String // INSTANT, SCHEDULED, MANUAL
+  status         String    @default("GENERATED") // GENERATED, HANDED_OVER, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED
+  handedOverAt   DateTime?
+  cancelReason   String?
+  runId          String?
+  journalEntryId String?
+  createdByEmail String?
+  createdAt      DateTime  @default(now())
+
+  @@index([consumerId])
+  @@index([schemeId, status])
+}
+
+model BillingRun {
+  id         String   @id @default(uuid())
+  runNo      String   @unique
+  type       String // SCHEDULED, MANUAL
+  readings   Int      @default(0)
+  bills      Int      @default(0)
+  exceptions Int      @default(0)
+  status     String   @default("SUCCESS")
+  byEmail    String?
+  createdAt  DateTime @default(now())
+}
+
+// ───────────────────────────── Accounts (double entry) ─────────────────────────────
+model LedgerAccount {
+  id       String        @id @default(uuid())
+  code     String        @unique
+  name     String
+  group    String // ASSET, LIABILITY, INCOME, EXPENSE, EQUITY
+  subGroup String?
+  isSystem Boolean       @default(true)
+  lines    JournalLine[]
+}
+
+model BankAccount {
+  id              String  @id @default(uuid())
+  name            String  @unique
+  type            String // CASH, BANK, UPI
+  accountNo       String?
+  ifsc            String?
+  ledgerAccountId String  @unique
+  printOnInvoice  Boolean @default(false)
+  createdAt       DateTime @default(now())
+}
+
+model JournalEntry {
+  id           String        @id @default(uuid())
+  voucherNo    String        @unique
+  voucherType  String
+  date         DateTime      @db.Date
+  narration    String?
+  sourceType   String?
+  sourceId     String?
+  status       String        @default("POSTED") // POSTED, REVERSED
+  reversalOfId String?
+  createdById  String?
+  lines        JournalLine[]
+  createdAt    DateTime      @default(now())
+
+  @@index([sourceType, sourceId])
+  @@index([date])
+}
+
+model JournalLine {
+  id         String        @id @default(uuid())
+  entryId    String
+  entry      JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  accountId  String
+  account    LedgerAccount @relation(fields: [accountId], references: [id])
+  partyId    String?
+  consumerId String?
+  schemeId   String?
+  debit      Decimal       @default(0) @db.Decimal(16, 2)
+  credit     Decimal       @default(0) @db.Decimal(16, 2)
+
+  @@index([accountId])
+  @@index([partyId])
+  @@index([consumerId])
+}
+
+enum DocType {
+  RFP
+  SALE
+  QUOTE
+  SALE_RETURN
+  DELIVERY_CHALLAN
+  PROFORMA
+  PURCHASE
+  PURCHASE_RETURN
+  PURCHASE_ORDER
+}
+
+model Document {
+  id              String         @id @default(uuid())
+  type            DocType
+  number          String
+  date            DateTime       @db.Date
+  dueDate         DateTime?      @db.Date
+  partyId         String
+  schemeId        String?
+  placeOfSupply   String?
+  interState      Boolean        @default(false)
+  reference       String?
+  ewayBillNo      String?
+  vehicleNo       String?
+  subtotal        Decimal        @db.Decimal(16, 2)
+  taxTotal        Decimal        @db.Decimal(16, 2)
+  cgst            Decimal        @default(0) @db.Decimal(16, 2)
+  sgst            Decimal        @default(0) @db.Decimal(16, 2)
+  igst            Decimal        @default(0) @db.Decimal(16, 2)
+  charges         Decimal        @default(0) @db.Decimal(16, 2)
+  chargesLabel    String?
+  discountTotal   Decimal        @default(0) @db.Decimal(16, 2)
+  tds             Decimal        @default(0) @db.Decimal(16, 2)
+  tcs             Decimal        @default(0) @db.Decimal(16, 2)
+  roundOff        Decimal        @default(0) @db.Decimal(8, 2)
+  total           Decimal        @db.Decimal(16, 2)
+  paidAmount      Decimal        @default(0) @db.Decimal(16, 2)
+  status          String // OPEN, SENT, UNPAID, PARTIALLY_PAID, PAID, CONVERTED, DELIVERED, CANCELLED
+  notes           String?
+  terms           String?
+  attachmentId    String?
+  godownId        String?
+  convertedFromId String?
+  journalEntryId  String?
+  createdById     String?
+  lines           DocumentLine[]
+  rfpInvites      RfpInvite[]
+  workOrders      WorkOrder[]
+  mbEntries       MeasurementEntry[] @relation("MbPurchaseOrder")
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([type, number])
+  @@index([partyId])
+  @@index([type, date])
+}
+
+model DocumentLine {
+  id          String   @id @default(uuid())
+  documentId  String
+  document    Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  itemId      String
+  description String?
+  details     String? // free-text description under the item name (spec, make, size)
+  position    Int      @default(0) // order of the line on the document — drag to reorder
+  hsn         String?
+  qty         Decimal  @db.Decimal(14, 3)
+  unit        String?
+  rate        Decimal  @db.Decimal(14, 2)
+  discountPct Decimal  @default(0) @db.Decimal(5, 2)
+  taxRate     Decimal  @default(0) @db.Decimal(5, 2)
+  taxable     Decimal  @db.Decimal(16, 2)
+  taxAmount   Decimal  @db.Decimal(16, 2)
+  amount      Decimal  @db.Decimal(16, 2)
+
+  @@index([documentId, position])
+}
+
+model Payment {
+  id             String              @id @default(uuid())
+  number         String              @unique
+  direction      String // IN, OUT
+  date           DateTime            @db.Date
+  partyId        String?
+  consumerId     String?
+  staffId        String?
+  amount         Decimal             @db.Decimal(16, 2)
+  mode           String
+  bankAccountId  String
+  reference      String?
+  paymentHead    String?
+  notes          String?
+  journalEntryId String?
+  createdById    String?
+  allocations    PaymentAllocation[]
+  createdAt      DateTime            @default(now())
+
+  @@index([partyId])
+  @@index([consumerId])
+}
+
+model PaymentAllocation {
+  id             String  @id @default(uuid())
+  paymentId      String
+  payment        Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  documentId     String?
+  consumerBillId String?
+  amount         Decimal @db.Decimal(16, 2)
+}
+
+model Expense {
+  id             String   @id @default(uuid())
+  number         String   @unique
+  date           DateTime @db.Date
+  category       String
+  partyName      String?
+  schemeId       String?
+  amount         Decimal  @db.Decimal(14, 2)
+  gstAmount      Decimal  @default(0) @db.Decimal(14, 2)
+  mode           String
+  bankAccountId  String
+  notes          String?
+  attachmentId   String?
+  journalEntryId String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+}
+
+model Cheque {
+  id        String   @id @default(uuid())
+  number    String
+  date      DateTime @db.Date
+  partyName String
+  amount    Decimal  @db.Decimal(14, 2)
+  type      String // RECEIVED, ISSUED
+  bank      String?
+  status    String   @default("OPEN")
+  createdAt DateTime @default(now())
+}
+
+model RecurringBill {
+  id         String   @id @default(uuid())
+  partyId    String
+  title      String
+  amount     Decimal  @db.Decimal(14, 2)
+  frequency  String // WEEK, MONTH, QUARTER, YEAR
+  nextDate   DateTime @db.Date
+  sendVia    String?
+  status     String   @default("ACTIVE")
+  createdAt  DateTime @default(now())
+}
+
+// ───────────────────────────── Staff, labour, attendance ─────────────────────────────
+model Staff {
+  id             String       @id @default(uuid())
+  code           String       @unique
+  name           String
+  phone          String?
+  role           String?
+  kind           String       @default("STAFF") // STAFF, LABOUR
+  gang           String?
+  salaryType     String       @default("MONTHLY") // MONTHLY, DAILY, HOURLY
+  salary         Decimal      @db.Decimal(12, 2)
+  joinDate       DateTime?    @db.Date
+  schemeId       String?
+  advance        Decimal      @default(0) @db.Decimal(12, 2)
+  status         RecordStatus @default(ACTIVE)
+  attendance     Attendance[]
+  createdAt      DateTime     @default(now())
+}
+
+model Attendance {
+  id            String   @id @default(uuid())
+  staffId       String
+  staff         Staff    @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date          DateTime @db.Date
+  status        String // P, A, HD, L, H
+  overtimeHours Decimal  @default(0) @db.Decimal(5, 2)
+
+  @@unique([staffId, date])
+}
+
+// ───────────────────────────── Platform ─────────────────────────────
+model NumberSeries {
+  key    String @id // e.g. SALE:2026-27
+  prefix String
+  next   Int    @default(1)
+  pad    Int    @default(4)
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model FileObject {
+  id           String   @id @default(uuid())
+  storagePath  String
+  originalName String
+  mime         String
+  size         Int
+  entityType   String?
+  entityId     String?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  // Only a photo taken through the in-page camera carries a fix: it is read at the moment the
+  // shutter is pressed. An uploaded file has no location and must never be given one.
+  source       String?  // LIVE | UPLOAD
+  lat          Decimal? @db.Decimal(10, 7)
+  lng          Decimal? @db.Decimal(10, 7)
+  accuracyM    Int?
+  capturedAt   DateTime?
+}
+
+model Notice {
+  id          String   @id @default(uuid())
+  title       String
+  message     String
+  audience    String   @default("All users")
+  schemeId    String?
+  fromDate    DateTime @db.Date
+  toDate      DateTime @db.Date
+  priority    String   @default("Normal")
+  banner      Boolean  @default(true)
+  status      String   @default("PUBLISHED") // PUBLISHED, WITHDRAWN
+  createdById String?
+  createdAt   DateTime @default(now())
+}
+
+model JobApplication {
+  id            String   @id @default(uuid())
+  appNo         String   @unique
+  name          String
+  post          String
+  phone         String
+  email         String?
+  experience    String?
+  qualification String?
+  location      String?
+  resumeId      String?
+  status        String   @default("NEW") // NEW, SHORTLISTED, INTERVIEW, SELECTED, REJECTED
+  createdAt     DateTime @default(now())
+}
+
+model ImportBatch {
+  id           String   @id @default(uuid())
+  batchNo      String   @unique
+  kind         String
+  schemeId     String?
+  fileName     String
+  totalRows    Int
+  importedRows Int
+  skippedRows  Int
+  errors       Json?
+  status       String   @default("COMPLETED") // COMPLETED, ROLLED_BACK
+  createdById  String?
+  createdAt    DateTime @default(now())
+}
+
+model DprReport {
+  id          String   @id @default(uuid())
+  date        DateTime @db.Date
+  schemeId    String
+  site        String
+  workDone    String
+  labourCount Int      @default(0)
+  equipment   String?
+  materials   String?
+  issues      String?
+  remarks     String?
+  photoId     String?
+  status      String   @default("SUBMITTED")
+  preparedBy  String?
+  createdAt   DateTime @default(now())
+}
+
+model GanttTask {
+  id        String   @id @default(uuid())
+  schemeId  String
+  name      String
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  progress  Int      @default(0)
+  owner     String?
+  sortOrder Int      @default(0)
+}
+
+model Backup {
+  id        String   @id @default(uuid())
+  fileName  String
+  sizeBytes Int      @default(0)
+  type      String
+  status    String
+  byEmail   String?
+  createdAt DateTime @default(now())
+}
+
+/// One party invited to quote on an RFP. The token is what the WhatsApp link carries, so it is
+/// the only thing standing between a stranger and the form: it is random, unguessable and can be
+/// withdrawn by setting status to CANCELLED.
+model RfpInvite {
+  id          String        @id @default(uuid())
+  documentId  String
+  document    Document      @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  partyId     String?
+  party       Party?        @relation(fields: [partyId], references: [id])
+  name        String
+  mobile      String
+  token       String        @unique
+  status      String        @default("DRAFT") // DRAFT, SENT, OPENED, SUBMITTED, SHORTLISTED, ACCEPTED, DECLINED, CANCELLED
+  sentAt      DateTime?
+  openedAt    DateTime?
+  createdById String?
+  createdAt   DateTime      @default(now())
+  responses   RfpResponse[]
+
+  @@index([documentId])
+}
+
+/// One submission from one invited party. A second submission is a new revision rather than an
+/// overwrite, so the whole negotiation stays readable afterwards.
+model RfpResponse {
+  id          String            @id @default(uuid())
+  inviteId    String
+  invite      RfpInvite         @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  revision    Int               @default(1)
+  note        String?
+  validDays   Int?
+  deliveryDays Int?
+  total       Decimal           @default(0) @db.Decimal(16, 2)
+  submittedAt DateTime          @default(now())
+  lines       RfpResponseLine[]
+
+  @@unique([inviteId, revision])
+}
+
+model RfpResponseLine {
+  id         String      @id @default(uuid())
+  responseId String
+  response   RfpResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  lineId     String // the DocumentLine of the RFP this rate answers
+  rate       Decimal     @db.Decimal(14, 2)
+  remark     String?
+
+  @@index([responseId])
+}
+
+/// Issued off an accepted purchase order. It commits nobody to money on its own — the ledger
+/// still starts at the purchase bill — but it is what the contractor works against.
+model WorkOrder {
+  id          String    @id @default(uuid())
+  woNo        String    @unique
+  documentId  String?
+  document    Document? @relation(fields: [documentId], references: [id])
+  partyId     String
+  party       Party     @relation(fields: [partyId], references: [id])
+  schemeId    String?
+  scheme      Scheme?   @relation(fields: [schemeId], references: [id])
+  date        DateTime  @db.Date
+  startDate   DateTime? @db.Date
+  endDate     DateTime? @db.Date
+  scope       String?
+  terms       String?
+  status      String    @default("ISSUED") // ISSUED, IN_PROGRESS, COMPLETED, CANCELLED
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([partyId])
+  @@index([schemeId])
+}

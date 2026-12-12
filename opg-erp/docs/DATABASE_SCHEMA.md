@@ -1,0 +1,4 @@
+# Database schema (prisma/schema.prisma; migrations in prisma/migrations)
+Groups: **Access** (User, Role, RolePermission, Session, AuditLog) · **Masters** (Scheme, Zone, BoqItem, DesignPipe, Item, Godown, Party, Consumer, Staff, **Contractor**, **Lookup** — the editable drop-down lists) · **Measurement** (MeasurementEntry, RaBill, RaBillLine) · **Survey / HSC** (SurveyRecord, HscApplication) · **Dhandera** (MeterReading, ConsumerBill, Receipt, Complaint, Tariff) · **Accounts** (Account, JournalEntry, JournalLine, Document, DocumentLine, Payment, Expense, BankAccount, Cheque, StockMovement) · **Ops** (DprReport, GanttTask, Notice, Backup, ImportBatch, FileObject, NumberSeries).
+Integrity rules in SQL: balanced journal (deferred trigger), one active bill per reading (partial unique index), `RaBillLine.measurementEntryId` unique (an MB line is billed once), append-only audit.
+Regenerate client: `npm run db:generate`; apply: `npm run db:migrate`.
