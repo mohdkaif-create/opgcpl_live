@@ -6,7 +6,7 @@ import { jobCosting } from "@/server/job-costing";
 import { Kpis, PageHead } from "@/components/ui";
 
 export default async function JobCostingPage({ searchParams }: { searchParams: Promise<{ scheme?: string }> }) {
-  const u = await pagePerm("reports");
+  const u = await pagePerm("reports"); await pagePerm("accounts"); // costs come from accounts
   const schemes = await allowedSchemes(u);
   const { scheme } = await searchParams;
   const id = scheme && schemes.some((s) => s.id === scheme) ? scheme : schemes[0]?.id;

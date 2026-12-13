@@ -54,20 +54,27 @@ export async function logout() {
   c.delete(COOKIE);
 }
 
+/** Role permissions, then the person's own changes: allow adds, deny removes. */
+export function effectivePerms(role: string[], overrides: { key: string; allow: boolean }[]): Set<string> {
+  const set = new Set(role);
+  for (const o of overrides) { if (o.allow) set.add(o.key); else set.delete(o.key); }
+  return set;
+}
+
 /** Resolves the logged-in user with permissions (once per request). Returns null if not signed in. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token) return null;
   const s = await db.session.findUnique({
     where: { id: sha(token) },
-    include: { user: { include: { role: { include: { permissions: { include: { permission: true } } } }, schemes: true } } },
+    include: { user: { include: { role: { include: { permissions: { include: { permission: true } } } }, schemes: true, permOverrides: true } } },
   });
   if (!s || s.expiresAt < new Date() || s.user.status !== "ACTIVE") return null;
   const u = s.user;
   return {
     id: u.id, name: u.name, email: u.email, role: u.role.name, allSchemes: u.allSchemes, viewPersonal: u.viewPersonal,
     schemeIds: u.schemes.map((x) => x.schemeId), mustChangePwd: u.mustChangePwd,
-    perms: new Set(u.role.permissions.map((rp) => `${rp.permission.module}:${rp.permission.action}`)),
+    perms: effectivePerms(u.role.permissions.map((rp) => `${rp.permission.module}:${rp.permission.action}`), u.permOverrides),
   };
 });
 

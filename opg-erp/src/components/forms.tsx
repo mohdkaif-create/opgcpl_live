@@ -13,8 +13,10 @@ export function Submit({ children = "Save", className = "btn p", name, value, fo
 
 /** Form bound to a server action with field-level errors. Server actions redirect on success. */
 export function ActionForm({ action, children, className = "form", footer, encType, id }: { action: (s: ActionState, fd: FormData) => Promise<ActionState>; children: ReactNode; className?: string; footer?: ReactNode; encType?: boolean; id?: string }) {
-  const [state, run] = useActionState(action, undefined);
+  const [state, run, pending] = useActionState(action, undefined);
   const ref = useRef<HTMLFormElement>(null);
+  // The action finished (error shown or page refreshed): hide the global "Processing…".
+  useEffect(() => { if (!pending) window.dispatchEvent(new Event("busy:done")); }, [pending, state]);
   // React clears every field once a form action finishes — also when the server sends the form back
   // with an error. Remember what was typed and put it back unless the save went through.
   const typed = useRef<[string, FormDataEntryValue][]>([]);

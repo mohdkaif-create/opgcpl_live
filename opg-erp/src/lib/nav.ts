@@ -1,8 +1,10 @@
 import type { Action, Module } from "./rbac";
 
 /** `action` = the permission the page itself checks (default "view"), so the menu never offers a page that would refuse. */
-export type NavItem = { href: string; label: string; module: Module; action?: Action } | { section: string };
-export type NavGroup = { label: string; icon: string; module?: Module; href?: string; items?: NavItem[] };
+export type NavItem = { href: string; label: string; module: Module; action?: Action; also?: Module } | { section: string };
+/** `module` on a group with items: the group shows only to users with that module's view right;
+ *  its other-module links then move to the `alt` group so they stay reachable (e.g. Store Keeper → Items). */
+export type NavGroup = { label: string; icon: string; module?: Module; href?: string; items?: NavItem[]; alt?: string };
 
 /** Main menu — exactly the client's menu structure (handwritten notes), plus site operations. */
 export const NAV: NavGroup[] = [
@@ -44,7 +46,7 @@ export const NAV: NavGroup[] = [
     { href: "/dhandera/timeline", label: "Billing Timeline", module: "billing" },
     { href: "/dhandera/tariff", label: "Tariff & Billing Settings", module: "billing" },
   ] },
-  { label: "Accounts", icon: "wallet", items: [
+  { label: "Accounts", icon: "wallet", module: "accounts", alt: "Store & Staff", items: [
     { href: "/accounts", label: "Dashboard", module: "accounts" },
     { href: "/accounts/parties", label: "Parties", module: "accounts" },
     { href: "/accounts/items", label: "Items / Inventory", module: "inventory" },
@@ -73,7 +75,7 @@ export const NAV: NavGroup[] = [
     { href: "/accounts/eway", label: "E-way Bills", module: "accounts" },
     { href: "/accounts/einvoice", label: "E-Invoicing", module: "accounts" },
     { href: "/accounts/staff", label: "Staff Attendance & Payroll", module: "staff" },
-    { href: "/accounts/reports", label: "Reports", module: "reports" },
+    { href: "/accounts/reports", label: "Reports", module: "reports", also: "accounts" },
     { href: "/accounts/settings", label: "Settings", module: "accounts" },
   ] },
   { label: "Admin Control Panel", icon: "shield", items: [
@@ -100,7 +102,6 @@ export const NAV: NavGroup[] = [
     { href: "/utilities/gantt", label: "Gantt Chart", module: "utilities" },
     { href: "/utilities/contractor-billing", label: "Contractor Billing", module: "accounts" },
     { href: "/r/staff", label: "Registered Staff", module: "staff" },
-    { href: "/utilities/ssl", label: "SSL Management", module: "utilities" },
     { href: "/utilities/sms", label: "SMS Outbox", module: "utilities" },
     { href: "/utilities/backup", label: "Backup Utility", module: "utilities" },
   ] },
@@ -109,7 +110,7 @@ export const NAV: NavGroup[] = [
     { href: "/operations/labour", label: "Labour & Teams", module: "operations" },
     { href: "/operations/approvals", label: "Approvals Inbox", module: "operations" },
     { href: "/operations/field-staff", label: "Field Staff Location", module: "tracking" },
-    { href: "/operations/job-costing", label: "Job Costing", module: "reports" },
+    { href: "/operations/job-costing", label: "Job Costing", module: "reports", also: "accounts" },
     { href: "/operations/reports", label: "ERP Reports", module: "reports" },
   ] },
 ];

@@ -7,7 +7,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import fs from "node:fs/promises";
 import path from "node:path";
-import tls from "node:tls";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { can, ForbiddenError, requirePerm, requireUser } from "@/lib/auth";
@@ -141,20 +140,6 @@ export async function runBackup(): Promise<void> {
   const b = await db.backup.create({ data: { fileName, sizeBytes: size, type: "MANUAL", status, byEmail: u.email } });
   await audit(u, { action: "BACKUP", entityType: "Backup", entityId: b.id, summary: fileName });
   revalidatePath("/utilities/backup"); go("/utilities/backup", "Backup created");
-}
-
-// ───────── SSL check ─────────
-export async function checkSsl(_: ActionState, fd: FormData): Promise<ActionState> {
-  await requirePerm("utilities", "view");
-  const host = String(fd.get("host") ?? "").trim().toLowerCase();
-  if (!/^[a-z0-9.-]{3,253}$/.test(host)) return { message: "Enter a valid domain name (no https://)" };
-  return new Promise((resolve) => {
-    const s = tls.connect({ host, port: 443, servername: host, timeout: 8000 }, () => {
-      const c = s.getPeerCertificate(); const days = Math.floor((new Date(c.valid_to).getTime() - Date.now()) / 86400000);
-      s.end(); resolve({ ok: days > 0, message: `${host}: issued by ${(c.issuer as { O?: string })?.O ?? "unknown"}, valid ${c.valid_from} → ${c.valid_to} (${days} days left)${days < 15 ? " — RENEW NOW" : ""}` });
-    });
-    s.on("error", (e) => resolve({ message: `Could not read certificate: ${e.message}` })); s.on("timeout", () => { s.destroy(); resolve({ message: "Connection timed out" }); });
-  });
 }
 
 /** Attach a scan / photo of the signed RA bill. Shown on the bill and on every MB record in it. */

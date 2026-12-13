@@ -28,6 +28,16 @@ model Role {
   updatedAt   DateTime         @updatedAt
 }
 
+/// Person-wise access: adds (allow=true) or removes (allow=false) one module:action on top of the user's role.
+model UserPermission {
+  userId String
+  key    String // "module:action", e.g. "accounts:view"
+  allow  Boolean
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+}
+
 model Permission {
   id     String           @id @default(uuid())
   module String
@@ -63,6 +73,7 @@ model User {
   mustChangePwd   Boolean      @default(false)
   schemes         UserScheme[]
   sessions        Session[]
+  permOverrides   UserPermission[]
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 }

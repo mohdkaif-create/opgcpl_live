@@ -63,7 +63,20 @@ export async function saveAccess(_s: ActionState, fd: FormData): Promise<ActionS
   if (!all && !schemeIds.length) return { message: "Assign at least one scheme or allow all schemes" };
   const before = await db.user.findUniqueOrThrow({ where: { id }, include: { schemes: true, role: true } });
   if (id === u.id && before.roleId !== roleId) return { message: "You cannot change your own role" };
-  await db.$transaction([db.userScheme.deleteMany({ where: { userId: id } }), db.user.update({ where: { id }, data: { roleId, allSchemes: all, viewPersonal: fd.get("viewPersonal") === "on", schemes: { create: all ? [] : schemeIds.map((schemeId) => ({ schemeId })) } } })]);
+  // Person-wise rights: the matrix shows role + personal changes; store only what differs from the role.
+  // A new role starts clean (the matrix on screen belonged to the old role).
+  const roleKeys = new Set((await db.rolePermission.findMany({ where: { roleId }, include: { permission: true } })).map((rp) => `${rp.permission.module}:${rp.permission.action}`));
+  const valid = (k: string) => { const [m, a] = k.split(":"); return (MODULES as readonly string[]).includes(m) && (ACTIONS as readonly string[]).includes(a); };
+  const useMatrix = fd.get("matrix") === "1" && before.roleId === roleId && fd.get("resetPerms") !== "on";
+  const want = new Set(fd.getAll("perm").map(String).filter(valid));
+  const overrides = !useMatrix ? [] : [
+    ...[...want].filter((k) => !roleKeys.has(k)).map((key) => ({ userId: id, key, allow: true })),
+    ...[...roleKeys].filter((k) => valid(k) && !want.has(k)).map((key) => ({ userId: id, key, allow: false })),
+  ];
+  if (id === u.id && overrides.some((o) => !o.allow && o.key.startsWith("admin:"))) return { message: "You cannot remove admin rights from your own account" };
+  const beforeOv = await db.userPermission.findMany({ where: { userId: id } });
+  await db.$transaction([db.userScheme.deleteMany({ where: { userId: id } }), db.userPermission.deleteMany({ where: { userId: id } }), db.userPermission.createMany({ data: overrides }), db.user.update({ where: { id }, data: { roleId, allSchemes: all, viewPersonal: fd.get("viewPersonal") === "on", schemes: { create: all ? [] : schemeIds.map((schemeId) => ({ schemeId })) } } })]);
+  if (beforeOv.length || overrides.length) await audit(u, { action: "USER_PERMS", entityType: "User", entityId: id, summary: `${before.email}: ${overrides.filter((o) => o.allow).length} extra, ${overrides.filter((o) => !o.allow).length} removed`, before: beforeOv.map((o) => `${o.allow ? "+" : "-"}${o.key}`), after: overrides.map((o) => `${o.allow ? "+" : "-"}${o.key}`) });
   await audit(u, { action: "ACCESS", entityType: "User", entityId: id, summary: before.email, before: { role: before.role.name, schemes: before.schemes.map((s) => s.schemeId), allSchemes: before.allSchemes, viewPersonal: before.viewPersonal }, after: { roleId, schemes: schemeIds, allSchemes: all, viewPersonal: fd.get("viewPersonal") === "on" } });
   revalidatePath("/admin/access");
   go("/admin/access", `Access updated for ${before.email}`);

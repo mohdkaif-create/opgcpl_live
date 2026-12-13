@@ -4,7 +4,7 @@ import { PageHead } from "@/components/ui";
 import { REPORTS } from "@/server/reports";
 
 export default async function Reports() {
-  await pagePerm("reports");
+  await pagePerm("reports"); await pagePerm("accounts"); // money reports need accounts access too
   const groups = [...new Set(Object.values(REPORTS).map((r) => r.group))];
   return (
     <>

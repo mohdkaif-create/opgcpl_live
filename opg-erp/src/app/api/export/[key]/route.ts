@@ -13,6 +13,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ key:
   const sheet = await exportFor(key, u, q);
   if (!sheet) return NextResponse.json({ error: "Unknown export" }, { status: 404 });
   if (!can(u, sheet.module, "export")) return NextResponse.json({ error: "You do not have export permission for this module" }, { status: 403 });
+  if (key.startsWith("report-") && !can(u, "accounts", "view")) return NextResponse.json({ error: "Accounts reports need Accounts access" }, { status: 403 });
   const wb = new ExcelJS.Workbook(); wb.creator = "OPG ERP";
   const ws = wb.addWorksheet(sheet.name.slice(0, 31));
   ws.columns = sheet.columns.map((c) => ({ header: c.header, key: c.key, width: c.width ?? Math.min(48, Math.max(12, c.header.length + 4)) }));

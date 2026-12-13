@@ -5,7 +5,7 @@ import { PageHead } from "@/components/ui";
 import { REPORTS, parseRange } from "@/server/reports";
 
 export default async function ReportPage({ params, searchParams }: { params: Promise<{ key: string }>; searchParams: Promise<{ from?: string; to?: string }> }) {
-  await pagePerm("reports");
+  await pagePerm("reports"); await pagePerm("accounts"); // money reports need accounts access too
   const key = (await params).key; const def = REPORTS[key]; if (!def) notFound();
   const sp = await searchParams; const rg = parseRange(sp); const r = await def.run(rg);
   const fmt = (c: { money?: boolean; num?: boolean }, v: unknown) => (c.money && typeof v === "number" ? inr(v) : c.num && typeof v === "number" ? v.toLocaleString("en-IN") : (v as string) ?? "");

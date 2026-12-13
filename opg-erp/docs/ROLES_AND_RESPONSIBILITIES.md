@@ -21,7 +21,7 @@ Roles and their permissions are not fixed in code: an administrator edits them a
 ## Role by role
 
 ### Super Admin
-Full access, including **Utilities** (data audit, Gantt, backup, SSL) which no other role has. Keep one account only, with the owner or the IT person. Used for backups, restoring data and emergencies.
+Full access, including **Utilities** (data audit, Gantt, backup) which no other role has. Keep one account only, with the owner or the IT person. Used for backups, restoring data and emergencies.
 
 ### Admin
 Everything except Utilities. Creates users, assigns roles and schemes, resets passwords (the user is forced to set a new one at next login), creates schemes and masters, cancels wrong documents, reads the audit log. This is the account the office in-charge uses.
@@ -68,7 +68,7 @@ Read-only on every module, plus report export. For the client's auditor, a consu
 | Stock movement | Store Keeper | — | Site Engineer, Accountant |
 | Attendance & salary | Admin, Accountant | Project Manager | — |
 | Users, roles, schemes | Admin | — | — |
-| Backup, data audit, SSL | Super Admin | — | — |
+| Backup, data audit | Super Admin | — | — |
 
 ## Setting up a new installation — in order
 

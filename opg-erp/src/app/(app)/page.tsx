@@ -45,7 +45,7 @@ export default async function Home() {
     ["Dhandera Work", "network", "Complaint register, live reading → instant bill, collections", can(u, "billing", "create") ? "/dhandera/reading" : "/dhandera/complaints", `${openComplaints} open complaints`, "dhandera"],
     ["Accounts", "wallet", "Invoices, parties, inventory, GST, cash & bank, reports", "/accounts", `${inr(collect)} to collect`, "accounts"],
     ["Admin Control Panel", "shield", "Users, access, schemes, masters, notices, job applications", "/admin/users", "Roles & permissions", "admin"],
-    ["Utilities / Control", "wrench", "Audit MB, Gantt, contractor billing, staff, SSL, backup", "/utilities/audit-mb", "Data checks & backups", "utilities"],
+    ["Utilities / Control", "wrench", "Audit MB, Gantt, contractor billing, staff, SMS, backup", "/utilities/audit-mb", "Data checks & backups", "utilities"],
   ] as const;
   return (
     <>

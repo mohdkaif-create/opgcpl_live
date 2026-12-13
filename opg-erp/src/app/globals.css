@@ -306,3 +306,11 @@ dialog.mdl{border:0;padding:0}dialog::backdrop{background:rgba(15,23,42,.45)}
 @media(max-width:900px){.mb-dlg{grid-template-columns:1fr}.mb-nav{display:flex;overflow:auto;gap:4px}.mb-nav h5{display:none}.mb-nav button{white-space:nowrap;width:auto}.mb-pane{grid-template-columns:1fr}.mb-top,.mb-bottom{grid-template-columns:1fr}.mb-top>div+div,.mb-bottom>div+div{border-left:0;border-top:1px solid var(--line)}}
 .mb-dlg{grid-template-columns:230px minmax(0,1fr)}.mb-pane{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.mb-join>*{min-width:0}.mb-join .select{flex:0 0 auto}
 @media(max-width:900px){.mb-dlg,.mb-pane{grid-template-columns:minmax(0,1fr)}}
+/* ── Processing indicator (components/Busy.tsx) ── */
+.busy-bar{position:fixed;top:0;left:0;height:3px;z-index:9999;background:var(--blue,#2563eb);animation:busybar 1.6s ease-out forwards;box-shadow:0 0 8px rgba(37,99,235,.6)}
+@keyframes busybar{0%{width:0}30%{width:45%}70%{width:75%}100%{width:92%}}
+.busy-pill{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:8px;background:#0f172a;color:#fff;padding:8px 16px;border-radius:999px;font-size:13.5px;box-shadow:0 8px 24px rgba(15,23,42,.25)}
+.busy-spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:busyspin .7s linear infinite;display:inline-block}
+@keyframes busyspin{to{transform:rotate(360deg)}}
+.is-busy{position:relative;pointer-events:none;opacity:.75;cursor:progress}
+button.is-busy::after,.btn.is-busy::after{content:"";position:absolute;right:6px;top:50%;width:12px;height:12px;margin-top:-6px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:busyspin .7s linear infinite}
